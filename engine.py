@@ -33,18 +33,32 @@ def month(v):
     x=norm(v)
     months=['OCAK','SUBAT','MART','NISAN','MAYIS','HAZIRAN','TEMMUZ','AGUSTOS','EYLUL','EKIM','KASIM','ARALIK']
     eng=['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE','JULY','AUGUST','SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER']
-    if x in months:return months.index(x)+1
-    if x in eng:return eng.index(x)+1
+    for i,name in enumerate(months):
+        if x==name or x.startswith(name) and x[len(name):].isdigit():return i+1
+    for i,name in enumerate(eng):
+        if x==name or x.startswith(name) and x[len(name):].isdigit():return i+1
     n=num(v)
-    return int(n) if n is not None and n.is_integer() and 1<=n<=12 else None
+    if n is not None and n.is_integer() and 1<=n<=12:return int(n)
+    if x.isdigit() and len(x)==6 and 2015<=int(x[:4])<=2100 and 1<=int(x[4:])<=12:return int(x[4:])
+    if isinstance(v,str):
+        try:
+            dt=pd.to_datetime(v,dayfirst=True,errors='coerce')
+            if pd.notna(dt):return int(dt.month)
+        except Exception:pass
+    return None
 
 def dateval(v):
-    if isinstance(v,(datetime.datetime,datetime.date)):return v.date() if isinstance(v,datetime.datetime) else v
+    if isinstance(v,datetime.datetime):return v.date()
+    if isinstance(v,datetime.date):return v
     if isinstance(v,(int,float)):
         from openpyxl.utils.datetime import from_excel
-        try:return from_excel(v).date()
+        try:
+            d=from_excel(v)
+            return d.date() if hasattr(d,'date') else None
         except Exception:return None
-    try:return pd.to_datetime(v,dayfirst=True).date() if v else None
+    try:
+        d=pd.to_datetime(v,dayfirst=True,errors='coerce')
+        return d.date() if pd.notna(d) else None
     except Exception:return None
 
 ALIASES={
@@ -77,20 +91,31 @@ def header_rows(ws,limit=75):
         yield r,cols,duplicates
 
 def parse_monthly(ws,source,today,prices,volumes,issues):
-    header=next(((r,c) for r,c,d in header_rows(ws) if set(['code','number','class','supplier','net','period','year'])<=set(c) and not d),None)
+    required={'code','number','class','supplier','net','period','year'}
+    header=None
+    for r,cols,dups in header_rows(ws,limit=150):
+        if required <= set(cols) and not (required & dups):
+            header=(r,cols);break
     if not header:
-        issues.append((source,ws.title,'MONTHLY_HEADER','Seven distinct headers not found'));return False
-    hr,cols=header;groups={}
+        observed=[]
+        for r,cols,dups in header_rows(ws,limit=40):
+            found=required & set(cols)
+            if len(found)>=3:observed.append(f'row {r}: {sorted(found)}; duplicates={sorted(dups)}')
+        issues.append((source,ws.title,'MONTHLY_HEADER','Seven distinct headings not found. '+ '; '.join(observed[:5])))
+        return False
+    hr,cols=header;groups={};bad=0
     for r in range(hr+1,ws.max_row+1):
         get=lambda k:ws.cell(r,cols[k]).value
         code=ident(get('code'));sup=ident(get('supplier'))
         if not code and not sup:continue
-        year=num(get('year'));mo=month(get('period'));qty=num(get('net'))
-        if not code or not sup or year is None or int(year)!=year or mo is None or qty is None:
-            issues.append((source,f'{ws.title}!{r}','MONTHLY_ROW','Missing/invalid material, supplier, year, month or quantity'));continue
-        y=int(year)
+        y=num(get('year'));mo=month(get('period'));qty=num(get('net'))
+        if not code or not sup or y is None or int(y)!=y or mo is None or qty is None:
+            bad+=1
+            if bad<=100:issues.append((source,f'{ws.title}!{r}','MONTHLY_ROW',f'Invalid identity/year/period/Net Alim; period={get("period")!s}'))
+            continue
+        y=int(y)
         if y<2015 or y>today.year:
-            issues.append((source,f'{ws.title}!{r}','YEAR','Out of supported range'));continue
+            issues.append((source,f'{ws.title}!{r}','YEAR','Year outside selected reporting range'));continue
         group=(code,sup,y,ident(get('class')))
         if group not in groups:groups[group]={'qty':0.,'months':set(),'cell':ws.cell(r,cols['net']).coordinate}
         groups[group]['qty']+=qty;groups[group]['months'].add(mo)
@@ -99,6 +124,7 @@ def parse_monthly(ws,source,today,prices,volumes,issues):
         forecast=g['qty']*12/completed if y==today.year and completed>0 else None
         status='HISTORICAL_ACTUAL' if y!=today.year else ('PROJECTED_GAPS' if len(g['months'])!=completed else 'PROJECTED')
         volumes.append(dict(code=code,supplier=sup,year=y,actual=g['qty'],forecast=forecast,months=len(g['months']),**{'class':cls},source=source,sheet=ws.title,cell=g['cell'],kind='MONTHLY',status=status))
+    if not groups:issues.append((source,ws.title,'MONTHLY_NO_VALID_ROWS',f'Header found at row {hr}, invalid rows={bad}'))
     return True
 
 def parse_pivot(ws,source,today,prices,volumes,issues):
