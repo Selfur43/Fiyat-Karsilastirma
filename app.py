@@ -21,7 +21,7 @@ t1,t2,t3,t4=st.tabs(['📁 Kaynak yönetimi','🔎 Veri ve eşleştirme','📊 D
 with t1:
  st.subheader('Altı kaynak, tekli veya çoklu yükleme')
  st.write('Excel teklif listesi, numune takip, aylık alım, yıllık pivot, CBD ve e-posta metni dosyalarını birlikte veya sırayla yükleyebilirsiniz.')
- uploaded=st.file_uploader('Excel veya e-posta metni seçin',type=['xlsx','xlsm','txt','eml'],accept_multiple_files=True)
+ uploaded=st.file_uploader('Excel veya e-posta metni seçin',type=['xlsx','xlsm','txt','eml'],accept_multiple_files=True, key='source_uploads')
  if st.button('Seçilen kaynakları işle',type='primary'):
   for f in uploaded or []:
    data=f.getvalue();digest=hashlib.sha256(data).hexdigest()
@@ -52,6 +52,15 @@ with t2:
   display=prices.copy()
   if search:display=display[display[['code','name','supplier']].fillna('').astype(str).apply(lambda x:x.str.contains(search,case=False,regex=False)).any(axis=1)]
   st.dataframe(display,use_container_width=True,hide_index=True)
+ st.markdown('#### Yıllık satın alma hacimleri (VOLUME DATABASE)')
+ if not volumes.empty:
+  volume_view=volumes.copy()
+  if search:
+   volume_view=volume_view[volume_view[['code','supplier']].fillna('').astype(str).apply(lambda x:x.str.contains(search,case=False,regex=False)).any(axis=1)]
+  st.dataframe(volume_view,use_container_width=True,hide_index=True)
+  st.caption('MONTHLY: gerçekleşen Net Alım; forecast: yalnızca seçili cari yıl için yıllık tahmin. EAU gerçekleşen alım değildir.')
+ else:
+  st.warning('Hacim tablosu boş. Kaynak Yönetimi sekmesinde dosyayı seçtikten sonra Seçilen kaynakları işle düğmesine basın. Kontrol ve dışa aktarım sekmesindeki okuma hatalarını inceleyin.')
  st.markdown('#### Doğrulanmış kod eşleştirmeleri')
  st.caption('Farklı kod sistemleri yalnızca sizin onayladığınız eşleştirmelerle birleştirilir. İsim benzerliği otomatik birleştirme yapmaz.')
  mapping_file=st.file_uploader('İsteğe bağlı eşleştirme CSV: source_code,canonical_code',type=['csv'],key='map')
@@ -98,6 +107,7 @@ with t3:
 with t4:
  st.subheader('Denetim ve dışa aktarım')
  st.write('Eşleştirme engelleri ve kaynak okuma sorunları')
+ st.caption('Bir dosyada 0 fiyat, pozitif hacim kaydı normaldir: aylık satın alma kaynağı fiyat içermez.')
  st.dataframe(problems,use_container_width=True,hide_index=True)
  st.dataframe(issues,use_container_width=True,hide_index=True)
  def excel_bytes():
