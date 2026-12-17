@@ -5,10 +5,17 @@ import plotly.express as px
 import streamlit as st
 from business_intelligence import filtered_results,kpis,supplier_summary,material_summary,volume_summary,quality_summary
 
+from performance_monitor import display_frame
+
+def safe_dataframe(frame, **kwargs):
+    if not isinstance(frame,pd.DataFrame):frame=pd.DataFrame(frame)
+    if len(frame)>500:st.caption(f'Önizleme: ilk 500 / {len(frame):,} kayıt')
+    return st.dataframe(display_frame(frame.head(500)),**kwargs)
+
 def table(rows):return pd.DataFrame(rows) if rows else pd.DataFrame()
 def fmt(v):return f'{float(v):,.2f}'
 def chart(df,**kwargs):
-    if not df.empty:st.plotly_chart(px.bar(df,**kwargs),use_container_width=True)
+    if not df.empty:st.plotly_chart(px.bar(df,**kwargs),width='stretch')
     else:st.info('Seçili filtrelerde doğrulanmış veri yok.')
 
 def render_dashboard(results,volumes,offers,reviews,reports,raw,standardized,classified,quality_records):
@@ -52,7 +59,7 @@ def render_dashboard(results,volumes,offers,reviews,reports,raw,standardized,cla
             chart(detail,x='alternative_supplier',y='alternative_eur_per_pc',color='alternative_supplier',title='Alternative EUR/PCS')
             best=detail.sort_values(['alternative_eur_per_pc','alternative_supplier']).iloc[0]
             st.success(f"Lowest eligible alternative: {best['alternative_supplier']} | {fmt(best['alternative_eur_per_pc'])} EUR/PCS")
-            st.dataframe(detail.astype(str),hide_index=True,use_container_width=True)
+            safe_dataframe(detail.astype(str),hide_index=True,width='stretch')
             st.caption('Kaynak dosyası ve hücreler detay tablosunda gösterilir.')
         else:st.info('Eşleşen malzeme yok.')
     with tabs[2]:
@@ -61,8 +68,8 @@ def render_dashboard(results,volumes,offers,reviews,reports,raw,standardized,cla
         chart(suppliers_df,x='alternative_supplier',y='potential_saving_eur',title='Annual savings by supplier')
         if not view.empty:
             avg=view.groupby('alternative_supplier',as_index=False).difference_pct.mean().rename(columns={'difference_pct':'average_price_difference_pct'})
-            st.dataframe(suppliers_df.merge(avg,on='alternative_supplier').astype(str),hide_index=True,use_container_width=True)
-            st.dataframe(material_summary(view).astype(str),hide_index=True,use_container_width=True)
+            safe_dataframe(suppliers_df.merge(avg,on='alternative_supplier').astype(str),hide_index=True,width='stretch')
+            safe_dataframe(material_summary(view).astype(str),hide_index=True,width='stretch')
         else:st.info('Onaylı tedarikçi karşılaştırması yok.')
     with tabs[3]:
         st.subheader('Annual Volume Analysis')
@@ -77,21 +84,21 @@ def render_dashboard(results,volumes,offers,reviews,reports,raw,standardized,cla
             annual['annual_volume']=pd.to_numeric(annual['annual_volume'],errors='coerce')
             annual=annual.groupby('year',as_index=False).annual_volume.sum().sort_values('year')
             annual['YoY %']=annual.annual_volume.pct_change()*100
-            st.dataframe(annual.astype(str),hide_index=True,use_container_width=True)
-            st.dataframe(vv.astype(str),hide_index=True,use_container_width=True)
+            safe_dataframe(annual.astype(str),hide_index=True,width='stretch')
+            safe_dataframe(vv.astype(str),hide_index=True,width='stretch')
         else:st.info('Onaylı hacim verisi yok.')
     with tabs[4]:
         st.subheader('Data Quality Center')
         q=quality_summary(reports,raw,standardized,classified,reviews)
-        st.dataframe(pd.DataFrame([q]),hide_index=True,use_container_width=True)
+        safe_dataframe(pd.DataFrame([q]),hide_index=True,width='stretch')
         counts=pd.Series([r.get('quality_status','UNKNOWN') for r in quality_records],dtype='str').value_counts().rename_axis('Status').reset_index(name='Count')
         chart(counts,x='Status',y='Count',color='Status',title='Validation statuses')
         if reviews:
             rev=pd.DataFrame(reviews)
             if 'reason' in rev.columns:
                 chart(rev.groupby('reason',as_index=False).size().rename(columns={'size':'Count'}).sort_values('Count',ascending=False).head(15),x='reason',y='Count',title='Top validation blockers')
-            st.dataframe(rev.astype(str),hide_index=True,use_container_width=True)
-        if quality_records:st.dataframe(pd.DataFrame(quality_records).astype(str),hide_index=True,use_container_width=True)
+            safe_dataframe(rev.astype(str),hide_index=True,width='stretch')
+        if quality_records:safe_dataframe(pd.DataFrame(quality_records).astype(str),hide_index=True,width='stretch')
     with st.container(border=True):
         st.subheader('Export current filters')
         bio=io.BytesIO()
