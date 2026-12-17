@@ -226,7 +226,7 @@ def extract(blob,filename):
  rows=[];issues=[]
  if filename.lower().endswith(('.txt','.eml','.html','.htm')):extract_email(blob,filename,rows,issues)
  else:
-  wb=load_workbook(io.BytesIO(blob),read_only=False,data_only=True)
+  wb=load_workbook(io.BytesIO(blob),read_only=True,data_only=True)
   detail='Sayfa1' in wb.sheetnames and extract_monthly(wb['Sayfa1'],filename,rows,issues)
   for ws in wb:
    if detail and ws.title=='Sayfa1':continue
