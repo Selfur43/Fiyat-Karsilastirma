@@ -1,7 +1,5 @@
 """Stage 1 + 2: source detection and auditable raw extraction."""
 import json
-import time
-from performance_monitor import display_frame,page,log_stage,rss_mb
 import io
 import plotly.express as px
 import streamlit as st
@@ -20,15 +18,6 @@ from ux_intelligence import search_materials,filter_records,source_trace,excel_r
 from source_store import upsert_source
 from business_intelligence import filtered_results,kpis,supplier_summary,material_summary,volume_summary,quality_summary,chart_frame
 
-def safe_dataframe(frame, **kwargs):
-    """Bound browser payload; leave source dataframe and calculations untouched."""
-    import pandas as pd
-    if not isinstance(frame,pd.DataFrame):frame=pd.DataFrame(frame)
-    total=len(frame)
-    if total>500:
-        st.caption(f'Önizleme: ilk 500 / {total:,} kayıt. Tam kayıtlar rapor çıktısında korunur.')
-    return st.dataframe(display_frame(frame.head(500)),**{**kwargs,'width':'stretch'} if 'use_container_width' not in kwargs else {**{k:v for k,v in kwargs.items() if k!='use_container_width'},'width':'stretch'})
-
 st.set_page_config(page_title='Purchasing Intelligence | Data Extraction',page_icon='📦',layout='wide')
 st.title('📦 Purchasing Intelligence')
 st.caption('Aşama 1: Source Intelligence  |  Aşama 2: Data Extraction  |  Aşama 3: Data Standardization  |  Aşama 4: Matching & Validation  |  Aşama 5: Purchasing Analytics  |  Aşama 6: Business Intelligence')
@@ -44,11 +33,9 @@ files=st.file_uploader('Excel veya e-posta dosyalarını seçin',type=['xlsx','x
 if st.button('Kaynakları tanı ve verileri çıkar',type='primary'):
  for f in files or []:
   try:
-   started=time.perf_counter()
    blob=f.getvalue();report=inspect_bytes(blob,f.name)
    records,issues,report=extract_bytes(blob,f.name,report)
    upsert_source(st.session_state.sources_stage2,f.name,blob,report.to_dict(),records,issues)
-   log_stage("source_import",started,len(records))
    st.success(f'{f.name}: {len(records)} ham kayıt, {len(issues)} kontrol notu, durum: {report.status}')
   except Exception as exc:
    st.error(f'{f.name}: {type(exc).__name__}: {exc}')
@@ -64,13 +51,13 @@ a.metric('Yüklenen kaynak',len(sources));b.metric('Ham kayıt',len(records));c.
 t1,t2,t3,t4,t5,t6,t7=st.tabs(['📚 Kaynak envanteri','📋 Çıkarılan veriler','🔤 Standartlaştırılmış veriler','🔗 Eşleştirme ve doğrulama','💶 Satın alma analizi','📊 Business Intelligence','🛡️ Denetim ve indirme'])
 with t1:
  if reports:
-  safe_dataframe(pd.DataFrame([{'Dosya':r['filename'],'Durum':r['status'],'Türler':', '.join(r['detected_types']),'Tanınan blok':len(r['findings']),'Uyarı':len(r['warnings'])} for r in reports]),hide_index=True,use_container_width=True)
+  st.dataframe(pd.DataFrame([{'Dosya':r['filename'],'Durum':r['status'],'Türler':', '.join(r['detected_types']),'Tanınan blok':len(r['findings']),'Uyarı':len(r['warnings'])} for r in reports]),hide_index=True,use_container_width=True)
   selected=st.selectbox('Kaynak ayrıntıları',list(sources))
   rep=sources[selected]['report']
   for f in rep['findings']:
    with st.expander(f"{f['sheet']} | {f['source_type']} | {f['confidence']}"):
     st.write('Başlık satırı:',f['header_row'] or 'Form düzeni')
-    safe_dataframe(pd.DataFrame([{'Alan':k,'Hücreler':str(v)} for k,v in f['fields'].items()]),hide_index=True,use_container_width=True)
+    st.dataframe(pd.DataFrame([{'Alan':k,'Hücreler':str(v)} for k,v in f['fields'].items()]),hide_index=True,use_container_width=True)
     for warning in f['warnings']:st.warning(warning)
   if st.button('Seçili kaynağı kaldır'):
    del st.session_state.sources_stage2[selected];st.rerun()
@@ -80,7 +67,7 @@ with st.sidebar:
  query_ux=st.text_input('Material Code / Material Name',key='ux20_search')
  if query_ux:
   suggestions=search_materials(standardized,query_ux)
-  safe_dataframe(pd.DataFrame(suggestions),hide_index=True,use_container_width=True)
+  st.dataframe(pd.DataFrame(suggestions),hide_index=True,use_container_width=True)
   st.caption('Benzerlik yalnızca arama önerisidir; otomatik kimlik onayı değildir.')
 with t2:
  if records:
@@ -90,19 +77,19 @@ with t2:
   search=st.text_input('Material Code, Material Name veya Supplier ara')
   if search:
    df=df[df[['material_code','material_name','supplier']].fillna('').astype(str).apply(lambda x:x.str.contains(search,case=False,regex=False)).any(axis=1)]
-  safe_dataframe(df.drop(columns=['source_cells']),hide_index=True,use_container_width=True)
+  st.dataframe(df.drop(columns=['source_cells']),hide_index=True,use_container_width=True)
   st.markdown('#### Kaynak hücre izleme')
-  safe_dataframe(df[['source','sheet','block','row','material_code','supplier','source_cells']],hide_index=True,use_container_width=True)
+  st.dataframe(df[['source','sheet','block','row','material_code','supplier','source_cells']],hide_index=True,use_container_width=True)
  else:st.info('Veri çıkarma sonuçları burada görüntülenecek.')
 with t3:
  if standardized:
   df_std=pd.DataFrame(standardized)
   st.markdown('#### Standart alanlar')
   cols=['source','sheet','material_code_std','material_name_std','supplier_std','currency_std','price_unit_std','unit_price_std','quantity_std','year_std','month_std','effective_date_std','standardization_status']
-  safe_dataframe(df_std[cols].astype(str),hide_index=True,use_container_width=True)
+  st.dataframe(df_std[cols].astype(str),hide_index=True,use_container_width=True)
   st.markdown('#### Ham değer ve standart değer karşılaştırması')
   audit_cols=['source','sheet','row','raw_material_code','material_code_std','raw_supplier','supplier_std','raw_currency','currency_std','raw_price_unit','price_unit_std','standardization_issues']
-  safe_dataframe(df_std[audit_cols].astype(str),hide_index=True,use_container_width=True)
+  st.dataframe(df_std[audit_cols].astype(str),hide_index=True,use_container_width=True)
  else:st.info('Henüz standartlaştırılacak ham kayıt bulunmuyor.')
 with t4:
  st.subheader('Material Master ve Supplier Master')
@@ -135,7 +122,7 @@ with t4:
    else:advanced_supplier_issues=[{'reason':'MISSING_SUPPLIER_COLUMNS','detail':str(set(SUPPLIER_FIELDS)-set(supplier_df.columns))}]
   except Exception as exc:advanced_supplier_issues=[{'reason':'SUPPLIER_MASTER_READ_ERROR','detail':str(exc)}]
  st.download_button('Supplier Master gelişmiş CSV şablonu',pd.DataFrame(columns=SUPPLIER_FIELDS).to_csv(index=False).encode('utf-8-sig'),file_name='supplier_master_advanced.csv',mime='text/csv')
- if advanced_supplier_issues:safe_dataframe(pd.DataFrame(advanced_supplier_issues),hide_index=True,use_container_width=True)
+ if advanced_supplier_issues:st.dataframe(pd.DataFrame(advanced_supplier_issues),hide_index=True,use_container_width=True)
 
  st.markdown('#### Gelişmiş Material Master (Material Code / SAP / Drawing)')
  master_file=st.file_uploader('Onaylı Material Master CSV',type=['csv'],key='rich_material_master')
@@ -159,8 +146,8 @@ with t4:
  st.download_button('Material Master gelişmiş CSV şablonu',pd.DataFrame(columns=MASTER_FIELDS).to_csv(index=False).encode('utf-8-sig'),file_name='material_master_advanced.csv',mime='text/csv')
  if rich_suggestions:
   st.markdown('#### İsim benzerliği önerileri (yalnızca manuel inceleme)')
-  safe_dataframe(pd.DataFrame(rich_suggestions).astype(str),hide_index=True,use_container_width=True)
- if rich_issues:safe_dataframe(pd.DataFrame(rich_issues).astype(str),hide_index=True,use_container_width=True)
+  st.dataframe(pd.DataFrame(rich_suggestions).astype(str),hide_index=True,use_container_width=True)
+ if rich_issues:st.dataframe(pd.DataFrame(rich_issues).astype(str),hide_index=True,use_container_width=True)
 
  classified,pairs,match_reviews,summary=validate_matches(standardized,material_map,supplier_map)
  quality_records,quality_issues=validate_records(standardized,material_map,supplier_map)
@@ -170,10 +157,10 @@ with t4:
  q2.metric('REVIEW REQUIRED',sum(r['quality_status']=='REVIEW REQUIRED' for r in quality_records))
  q3.metric('REJECTED',sum(r['quality_status']=='REJECTED' for r in quality_records))
  if quality_records:
-  safe_dataframe(pd.DataFrame(quality_records)[['source','sheet','material_code_std','supplier_std','quality_status','quality_reasons','source_cells']].astype(str),hide_index=True,use_container_width=True)
+  st.dataframe(pd.DataFrame(quality_records)[['source','sheet','material_code_std','supplier_std','quality_status','quality_reasons','source_cells']].astype(str),hide_index=True,use_container_width=True)
  if quality_issues:
   with st.expander('Ayrıntılı doğrulama hataları'):
-   safe_dataframe(pd.DataFrame(quality_issues).astype(str),hide_index=True,use_container_width=True)
+   st.dataframe(pd.DataFrame(quality_issues).astype(str),hide_index=True,use_container_width=True)
 
  material_suggestions,supplier_suggestions=suggest_candidates(standardized,material_map,supplier_map)
  a,b,c=st.columns(3)
@@ -184,19 +171,19 @@ with t4:
  st.caption('Bu adaylar otomatik onaylanmaz. Onaylı kod eşleştirmelerini CSV ile geri yükleyin.')
  left,right=st.columns(2)
  with left:
-  safe_dataframe(pd.DataFrame(material_suggestions),hide_index=True,use_container_width=True)
+  st.dataframe(pd.DataFrame(material_suggestions),hide_index=True,use_container_width=True)
   st.download_button('Material Master şablonu CSV',pd.DataFrame(material_suggestions,columns=['source_value','description','canonical_id','approved']).to_csv(index=False).encode('utf-8-sig'),file_name='material_master_template.csv',mime='text/csv')
  with right:
-  safe_dataframe(pd.DataFrame(supplier_suggestions),hide_index=True,use_container_width=True)
+  st.dataframe(pd.DataFrame(supplier_suggestions),hide_index=True,use_container_width=True)
   st.download_button('Supplier Master şablonu CSV',pd.DataFrame(supplier_suggestions,columns=['source_value','canonical_id','approved']).to_csv(index=False).encode('utf-8-sig'),file_name='supplier_master_template.csv',mime='text/csv')
  st.markdown('#### Onaylı kimlik çiftleri')
- safe_dataframe(pd.DataFrame(summary),hide_index=True,use_container_width=True)
+ st.dataframe(pd.DataFrame(summary),hide_index=True,use_container_width=True)
  st.markdown('#### Kaynak hücreleriyle eşleşme adayları')
- safe_dataframe(pd.DataFrame(pairs),hide_index=True,use_container_width=True)
+ st.dataframe(pd.DataFrame(pairs),hide_index=True,use_container_width=True)
  st.markdown('#### Kontrol kuralı dağılımı')
- safe_dataframe(pd.DataFrame(validation_summary(quality_records,quality_issues)['top_issues'],columns=['Kural','Adet']),hide_index=True,use_container_width=True)
+ st.dataframe(pd.DataFrame(validation_summary(quality_records,quality_issues)['top_issues'],columns=['Kural','Adet']),hide_index=True,use_container_width=True)
  st.markdown('#### Eşleştirme sorunları')
- safe_dataframe(pd.DataFrame(mat_map_issues+sup_map_issues+match_reviews),hide_index=True,use_container_width=True)
+ st.dataframe(pd.DataFrame(mat_map_issues+sup_map_issues+match_reviews),hide_index=True,use_container_width=True)
 with t5:
  st.subheader('Purchasing Analytics | Doğrulanmış fiyat ve hacim karşılaştırması')
  st.caption('Fiyat ve hacimler ancak onaylı malzeme/tedarikçi eşleştirmeleri, tarihli kur, geçerli teklif ve PCS birimiyle hesaplanır.')
@@ -237,23 +224,23 @@ with t5:
  k3.metric('İnceleme kaydı',len(analysis_issues))
  if analysis_results:
   st.markdown('#### En düşük alternatif fiyat ve yıllık tasarruf')
-  safe_dataframe(pd.DataFrame(analysis_results).astype(str),hide_index=True,use_container_width=True)
+  st.dataframe(pd.DataFrame(analysis_results).astype(str),hide_index=True,use_container_width=True)
  else:st.info('Henüz bütün ticari kontrolleri karşılayan bir fiyat-hacim karşılaştırması yok. Aşağıdaki kontrol listesini inceleyin.')
- with st.expander('Doğrulanmış fiyat teklifleri',expanded=False):safe_dataframe(pd.DataFrame(analysis_offers).astype(str),hide_index=True,use_container_width=True)
- with st.expander('Yıllık hacim mutabakatı',expanded=False):safe_dataframe(pd.DataFrame(analysis_volumes).astype(str),hide_index=True,use_container_width=True)
+ with st.expander('Doğrulanmış fiyat teklifleri',expanded=False):st.dataframe(pd.DataFrame(analysis_offers).astype(str),hide_index=True,use_container_width=True)
+ with st.expander('Yıllık hacim mutabakatı',expanded=False):st.dataframe(pd.DataFrame(analysis_volumes).astype(str),hide_index=True,use_container_width=True)
  st.markdown('#### A / B / C: Birim fiyat, yıllık maliyet ve tasarruf karşılaştırması')
  detailed_results,detailed_issues=calculate_comparison(analysis_offers,analysis_volumes,incumbent)
  if detailed_results:
-  safe_dataframe(pd.DataFrame(detailed_results).astype(str),hide_index=True,use_container_width=True)
+  st.dataframe(pd.DataFrame(detailed_results).astype(str),hide_index=True,use_container_width=True)
   st.caption('Tüm uygun alternatifler ayrı gösterilir. Mevcut tedarikçi başına en düşük fiyat seçimi aşağıdadır.')
-  safe_dataframe(pd.DataFrame(best_alternatives(detailed_results)).astype(str),hide_index=True,use_container_width=True)
+  st.dataframe(pd.DataFrame(best_alternatives(detailed_results)).astype(str),hide_index=True,use_container_width=True)
  else:
   st.info('A/B/C karşılaştırması için doğrulanmış EUR/PCS fiyat, yıllık hacim ve mevcut tedarikçi gerekli.')
  if detailed_issues:
   with st.expander('A/B/C karşılaştırma engelleri'):
-   safe_dataframe(pd.DataFrame(detailed_issues).astype(str),hide_index=True,use_container_width=True)
+   st.dataframe(pd.DataFrame(detailed_issues).astype(str),hide_index=True,use_container_width=True)
  st.markdown('#### Hesaplamayı engelleyen kontroller')
- safe_dataframe(pd.DataFrame(analysis_issues).astype(str),hide_index=True,use_container_width=True)
+ st.dataframe(pd.DataFrame(analysis_issues).astype(str),hide_index=True,use_container_width=True)
 with t6:
  render_dashboard(analysis_results,analysis_volumes,analysis_offers,analysis_issues,reports,records,standardized,classified,quality_records)
 with t7:
@@ -265,16 +252,16 @@ with t7:
   values=sorted({str(r.get(field)) for r in quality_records if r.get(field) is not None})
   with cols[i%3]:choices[field]=st.multiselect(label,values,key='ux20_'+field)
  filtered=filter_records(quality_records,project=choices['project'],supplier=choices['supplier_std'],material_class=choices['material_class_std'],year=choices['year_std'],currency=choices['currency_std'],status=choices['quality_status'])
- safe_dataframe(pd.DataFrame(filtered).astype(str),hide_index=True,use_container_width=True)
+ st.dataframe(pd.DataFrame(filtered).astype(str),hide_index=True,use_container_width=True)
  if filtered:
   selected_row=st.selectbox('Kaynak hücre detayı',range(len(filtered)),format_func=lambda i:f"{filtered[i].get('material_code_std')} | {filtered[i].get('supplier_std')} | {filtered[i].get('source')}",key='ux20_detail')
-  safe_dataframe(pd.DataFrame(source_trace(filtered[selected_row])),hide_index=True,use_container_width=True)
+  st.dataframe(pd.DataFrame(source_trace(filtered[selected_row])),hide_index=True,use_container_width=True)
  st.download_button('Altı sayfalı satın alma Excel raporu',excel_report(analysis_results,analysis_volumes,summary,quality_records,filtered),file_name='Purchasing_Intelligence_V20.xlsx',mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
  st.subheader('Data Extraction kontrolleri')
- if issues:safe_dataframe(pd.DataFrame(issues),hide_index=True,use_container_width=True)
+ if issues:st.dataframe(pd.DataFrame(issues),hide_index=True,use_container_width=True)
  else:st.success('Kayıtlı kontrol notu yok. Bu, verilerin nihai olarak doğrulandığı anlamına gelmez.')
  st.subheader('Data Standardization kontrolleri')
- if standard_issues:safe_dataframe(pd.DataFrame(standard_issues),hide_index=True,use_container_width=True)
+ if standard_issues:st.dataframe(pd.DataFrame(standard_issues),hide_index=True,use_container_width=True)
  else:st.success('Standartlaştırma kontrol notu yok. Bu, kayıtların doğrulandığı anlamına gelmez.')
  payload={'reports':reports,'records':records,'standardized_records':standardized,'matched_records':classified,'match_candidates':pairs,'match_reviews':match_reviews,'match_summary':summary,'purchasing_comparison':analysis_results,'annual_volumes':analysis_volumes,'validated_offers':analysis_offers,'analytics_reviews':analysis_issues,'issues':issues,'standardization_issues':standard_issues,'quality_records':quality_records,'quality_issues':quality_issues,'detailed_price_comparison':detailed_results,'detailed_price_issues':detailed_issues}
  st.download_button('📥 Ham veri + kaynak hücre raporu (JSON)',json.dumps(payload,ensure_ascii=False,default=str,indent=2).encode('utf-8'),file_name='purchasing_stage2_extraction.json',mime='application/json')
